@@ -475,6 +475,61 @@ spec:
 kubectl apply -f deployapp-storage-service.yaml
 ```
 
+# Frontend
+<details>
+  <summary>Deployment YAML</summary>
+
+```yaml
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: deployapp-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: deployapp-frontend
+  template:
+    metadata:
+      labels:
+        app: deployapp-frontend
+    spec:
+      containers:
+      - name: deployapp-frontend
+        image: transfusion/deployapp-frontend:latest-prod
+        ports:
+        - containerPort: 80
+        imagePullPolicy: Always
+```
+
+</details>
+
+```
+kubectl apply -f deployapp-frontend.yaml
+```
+<details>
+  <summary>K8s Service</summary>
+
+```yaml
+kind: Service
+apiVersion: v1
+metadata:
+  name: deployapp-frontend-service
+spec:
+  type: NodePort
+  ports:
+    - port: 80
+      targetPort: 80
+      protocol: TCP
+  selector:
+    app: deployapp-frontend
+```
+
+</details>
+
+```
+kubectl apply -f deployapp-frontend-service.yaml
+```
 # Ingress
 
 <details>
