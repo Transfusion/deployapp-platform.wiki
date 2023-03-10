@@ -474,3 +474,67 @@ spec:
 ```sh
 kubectl apply -f deployapp-storage-service.yaml
 ```
+
+# Ingress
+
+<details>
+  <summary>Ingress resource</summary>
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-production
+    kubernetes.io/ingress.class: nginx
+    nginx.ingress.kubernetes.io/proxy-body-size: 2g
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: 1h
+    nginx.ingress.kubernetes.io/proxy-read-timeout: 1h
+    nginx.ingress.kubernetes.io/proxy-send-timeout: 1h
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+    nginx.ingress.kubernetes.io/server-snippet: keepalive_timeout 1h; client_body_timeout
+      1h;
+    nginx.ingress.kubernetes.io/x-forwarded-prefix: /$1
+  name: example-ingress
+  namespace: default
+spec:
+  rules:
+  - host: deploy.plan.ovh
+    http:
+      paths:
+      - backend:
+          service:
+            name: deployapp-frontend-service
+            port:
+              number: 80
+        path: /()(.*)
+        pathType: Prefix
+  - host: api.deploy.plan.ovh
+    http:
+      paths:
+      - backend:
+          service:
+            name: deployapp-backend-service
+            port:
+              number: 8080
+        path: /()(.*)
+        pathType: Prefix
+      - backend:
+          service:
+            name: deployapp-storage-service
+            port:
+              number: 8080
+        path: /(storage)/(.*)
+        pathType: Prefix
+  tls:
+  - hosts:
+    - deploy.plan.ovh
+    - api.deploy.plan.ovh
+    secretName: letsencrypt-production
+
+```
+</details>
+
+```
+kubectl apply -f example-ingress.yaml
+```
