@@ -1,0 +1,267 @@
+The details of the environment as deployed to https://deploy.plan.ovh are as follows:
+
+# Helm charts
+```
+CHART                   APP VERSION 
+cert-manager-v1.9.1     v1.9.1      
+ingress-nginx-4.2.3     1.3.0       
+postgresql-11.1.28      14.2.0      
+rabbitmq-9.0.7          3.9.17      
+redis-16.9.3            6.2.7       
+```
+
+# Backend
+
+<details>
+  <summary>Deployment YAML</summary>
+  
+  
+```yaml
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: deployapp-backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: deployapp-backend
+  template:
+    metadata:
+      labels:
+        app: deployapp-backend
+    spec:
+      containers:
+      - name: deployapp-backend
+        image: transfusion/deployapp-backend:latest
+        ports:
+        - containerPort: 8080
+        imagePullPolicy: Always
+        env:
+        - name: SPRING_PROFILES_ACTIVE
+          value: "prod"
+        - name: SPRING_CONFIG_LOCATION
+          value: "file:///config/"
+        - name: JAVA_OPTS
+          value: >-
+                  -XX:MaxRAM=800M
+        resources: {}
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 8080
+          initialDelaySeconds: 120
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 8080
+          initialDelaySeconds: 120
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sh", "-c", "sleep 10"]
+        volumeMounts:
+            - name: config-volume
+              mountPath: /config
+      volumes:
+        - name: config-volume
+          configMap:
+            name: deployapp-backend
+status: {}
+```
+</details>
+
+```sh
+kubectl apply -f deployapp-backend.yaml
+```
+
+<details>
+  <summary>application-prod.yaml</summary>
+
+```yaml
+spring:
+  mail:
+    debug: true
+    host: 'CHANGE_THIS'
+    port: 587
+    protocol: smtp
+    username: 'CHANGE_THIS'
+    password: 'CHANGE_THIS'
+    properties:
+      "mail.transport.protocol": smtp
+      "mail.smtp.auth": true
+      "mail.tls": true
+      "mail.smtp.starttls.enable": true
+  autoconfigure:
+    exclude:
+      - "org.springframework.boot.autoconfigure.thymeleaf.ThymeleafAutoConfiguration"
+  rabbitmq:
+    host: rabbitmq-prod
+    port: 5672
+    username: CHANGE_THIS
+    password: CHANGE_THIS
+  redis:
+    host: redis-prod-master
+    port: 6379
+    password: "CHANGE_THIS"
+    flush-mode: immediate
+  session:
+    store-type: redis
+    timeout: 2d
+  flyway:
+    enabled: true
+    locations: "classpath:db/migration/{vendor}"
+  # primary datasource
+  datasource:
+    username: "CHANGE_THIS"
+    password: "CHANGE_THIS"
+    url: "jdbc:postgresql://postgresql-prod:5432/CHANGE_THIS"
+
+  security:
+    oauth2:
+      client:
+        provider:
+          github:
+            authorization-uri: https://github.com/login/oauth/authorize
+            token-uri: https://github.com/login/oauth/access_token
+            user-info-uri: https://api.github.com/user
+            user-name-attribute: name
+          google:
+            # needed to obtain the refresh token too
+            # https://stackoverflow.com/questions/69146220/how-to-set-access-type-offline-using-spring-boot-security-and-oauth-flow-to-gene
+            authorization-uri: "https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent"
+        registration:
+          github:
+            client-id: CHANGE_THIS
+            client-secret: CHANGE_THIS
+            provider: github
+            redirect-uri: "{baseScheme}://{baseHost}{basePort}{basePath}/login/oauth2/code/github"
+            scope:
+              - email
+              - profile
+          google:
+            # https://redirectmeto.com/{baseUrl}/login/oauth2/code/google
+            redirect-uri: https://{baseHost}{basePort}{basePath}/login/oauth2/code/google 
+            client-id: CHANGE_THIS.apps.googleusercontent.com
+            client-secret: CHANGE_THIS
+            scope:
+              - email
+              - profile
+#              - openid
+
+# comma-separated, see https://github.com/spring-projects/spring-framework/issues/16381
+custom_cors:
+        origins: https://deploy.plan.ovh
+
+custom_app:
+  rate_limit_key_prefix: "dapp_rlimit:"
+  token_validity_duration: 3600
+#  email_retry_cooldown: 600
+  # two attempts in 5 minutes
+  email_retry_rate_limit_duration: 5
+  email_retry_rate_limit_capacity: 2
+  email_from: CHANGE_THIS@CHANGE_THIS
+
+management:
+  health:
+    probes:
+      enabled: true
+  info:
+    git:
+      mode: full
+  endpoints:
+    web:
+      cors:
+        allowed-origins: '*'
+        allowed-methods: GET
+      health:
+        # https://stackoverflow.com/questions/46326527/spring-boot-actuator-endpoint-sensitivity-vs-security-enablement
+        info:
+          sensitive: false
+      exposure:
+        include:
+          - info
+          - beans
+          - loggers
+          - health
+
+# https://springdoc.org/
+# https://stackoverflow.com/questions/65820916/i-have-installed-openapi-3-using-springdoc-but-the-url-is-strange-can-i-change
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /api-docs/ui
+
+# for async processing with jobrunr
+org:
+  jobrunr:
+    job-scheduler:
+      enabled: true
+    database:
+      type: redis-lettuce
+    dashboard:
+      port: 8082
+      enabled: true
+
+logging:
+  level:
+    org:
+      springframework:
+        web: DEBUG
+        security: DEBUG
+#          filter:
+#            CommonsRequestLoggingFilter: DEBUG
+
+server:
+  tomcat:
+    threads:
+      min-spare: 5
+      max: 20
+  forward-headers-strategy: framework # https://github.com/springdoc/springdoc-openapi/issues/171
+  # port: 8081
+  servlet:
+    session:
+      cookie:
+        # https://stackoverflow.com/questions/33095345/how-to-change-spring-session-redis-cookie-name
+        name: "DEPLOYAPP_SESSION"
+        # needed when testing in staging
+        same-site: None
+        secure: true
+  error:
+    include-message: always
+    include-binding-errors: always
+    include-stacktrace: on_param
+    include-exception: true
+```
+
+</details>
+
+```sh
+kubectl create configmap deployapp-backend --from-file=./application-prod.yml
+```
+
+
+<details>
+  <summary>K8s service</summary>
+
+```yaml
+kind: Service
+apiVersion: v1
+metadata:
+  name: deployapp-backend-service
+spec:
+  type: NodePort
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+  selector:
+    app: deployapp-backend
+```
+</details>
+
+```sh
+kubectl apply -f deployapp-backend-service.yaml
+```
+
