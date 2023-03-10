@@ -12,68 +12,6 @@ redis-16.9.3            6.2.7
 
 # Backend
 
-<details>
-  <summary>Deployment YAML</summary>
-  
-  
-```yaml
-kind: Deployment
-apiVersion: apps/v1
-metadata:
-  name: deployapp-backend
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: deployapp-backend
-  template:
-    metadata:
-      labels:
-        app: deployapp-backend
-    spec:
-      containers:
-      - name: deployapp-backend
-        image: transfusion/deployapp-backend:latest
-        ports:
-        - containerPort: 8080
-        imagePullPolicy: Always
-        env:
-        - name: SPRING_PROFILES_ACTIVE
-          value: "prod"
-        - name: SPRING_CONFIG_LOCATION
-          value: "file:///config/"
-        - name: JAVA_OPTS
-          value: >-
-                  -XX:MaxRAM=800M
-        resources: {}
-        livenessProbe:
-          httpGet:
-            path: /actuator/health/liveness
-            port: 8080
-          initialDelaySeconds: 120
-        readinessProbe:
-          httpGet:
-            path: /actuator/health/readiness
-            port: 8080
-          initialDelaySeconds: 120
-        lifecycle:
-          preStop:
-            exec:
-              command: ["sh", "-c", "sleep 10"]
-        volumeMounts:
-            - name: config-volume
-              mountPath: /config
-      volumes:
-        - name: config-volume
-          configMap:
-            name: deployapp-backend
-status: {}
-```
-</details>
-
-```sh
-kubectl apply -f deployapp-backend.yaml
-```
 
 <details>
   <summary>application-prod.yaml</summary>
@@ -243,6 +181,69 @@ kubectl create configmap deployapp-backend --from-file=./application-prod.yml
 
 
 <details>
+  <summary>Deployment YAML</summary>
+  
+  
+```yaml
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: deployapp-backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: deployapp-backend
+  template:
+    metadata:
+      labels:
+        app: deployapp-backend
+    spec:
+      containers:
+      - name: deployapp-backend
+        image: transfusion/deployapp-backend:latest
+        ports:
+        - containerPort: 8080
+        imagePullPolicy: Always
+        env:
+        - name: SPRING_PROFILES_ACTIVE
+          value: "prod"
+        - name: SPRING_CONFIG_LOCATION
+          value: "file:///config/"
+        - name: JAVA_OPTS
+          value: >-
+                  -XX:MaxRAM=800M
+        resources: {}
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 8080
+          initialDelaySeconds: 120
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 8080
+          initialDelaySeconds: 120
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sh", "-c", "sleep 10"]
+        volumeMounts:
+            - name: config-volume
+              mountPath: /config
+      volumes:
+        - name: config-volume
+          configMap:
+            name: deployapp-backend
+status: {}
+```
+</details>
+
+```sh
+kubectl apply -f deployapp-backend.yaml
+```
+
+<details>
   <summary>K8s service</summary>
 
 ```yaml
@@ -265,3 +266,211 @@ spec:
 kubectl apply -f deployapp-backend-service.yaml
 ```
 
+# Storage Service
+
+
+<details>
+  <summary>application-prod.yaml</summary>
+
+```yaml
+spring:
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 250MB
+      max-request-size: 250MB
+  rabbitmq:
+    host: CHANGE_THIS
+    port: 5672
+    username: CHANGE_THIS
+    password: CHANGE_THIS
+  redis:
+    host: redis-prod-master
+    port: 6379
+    password: "CHANGE_THIS"
+    flush-mode: immediate
+  session:
+    store-type: redis
+    timeout: 2d
+  flyway:
+    enabled: true
+    locations: "classpath:db/migration/{vendor}"
+  # primary datasource
+  datasource:
+    username: "CHANGE_THIS"
+    password: "CHANGE_THIS"
+    url: "jdbc:postgresql://postgresql-prod:5432/CHANGE_THIS"
+
+# comma-separated, see https://github.com/spring-projects/spring-framework/issues/16381
+custom_cors:
+        origins: https://deploy.plan.ovh
+
+custom_app:
+  lock_registry_key_prefix: "dapp_storage_lock"
+
+management:
+  health:
+    probes:
+      enabled: true
+  info:
+    git:
+      mode: full
+  endpoints:
+    web:
+      cors:
+        allowed-origins: '*'
+        allowed-methods: GET
+      health:
+        # https://stackoverflow.com/questions/46326527/spring-boot-actuator-endpoint-sensitivity-vs-security-enablement
+        info:
+          sensitive: false
+      exposure:
+        include:
+          - info
+          - beans
+          - loggers
+          - health
+
+# https://springdoc.org/
+# https://stackoverflow.com/questions/65820916/i-have-installed-openapi-3-using-springdoc-but-the-url-is-strange-can-i-change
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /api-docs/ui
+
+microservice-endpoints:
+ main: http://deployapp-backend-service:8080
+
+# for async processing with jobrunr
+org:
+  jobrunr:
+    job-scheduler:
+      enabled: true
+    database:
+      type: redis-lettuce
+    background-job-server:
+      enabled: true
+      poll-interval-in-seconds: 5
+    dashboard:
+      enabled: false
+
+custom_jobrunr:
+  keepalive-interval: PT30S
+
+logging:
+  level:
+    org:
+      springframework:
+        web: DEBUG
+        security: DEBUG
+#          filter:
+#            CommonsRequestLoggingFilter: DEBUG
+
+server:
+  tomcat:
+    threads:
+      min-spare: 5
+      max: 20
+  forward-headers-strategy: framework # https://github.com/springdoc/springdoc-openapi/issues/171
+  servlet:
+    session:
+      cookie:
+        # https://stackoverflow.com/questions/33095345/how-to-change-spring-session-redis-cookie-name
+        name: "DEPLOYAPP_SESSION"
+  error:
+    include-message: always
+    include-binding-errors: always
+    include-stacktrace: on_param
+    include-exception: true
+
+
+```
+</details>
+
+```
+kubectl create configmap deployapp-storage-service --from-file=./application-prod.yml
+```
+
+<details>
+  <summary>Deployment YAML</summary>
+
+```yaml
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: deployapp-storage-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: deployapp-storage-service
+  template:
+    metadata:
+      labels:
+        app: deployapp-storage-service
+    spec:
+      containers:
+      - name: deployapp-storage-service
+        image: transfusion/deployapp-storage-service:latest
+        ports:
+        - containerPort: 8080
+        imagePullPolicy: Always
+        env:
+        - name: SPRING_PROFILES_ACTIVE
+          value: "prod"
+        - name: SPRING_CONFIG_LOCATION
+          value: "file:///config/"
+        resources: {}
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 8080
+          initialDelaySeconds: 120 # because truffle environment takes forever to initialize
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 8080
+          initialDelaySeconds: 120
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sh", "-c", "sleep 10"]
+        volumeMounts:
+            - name: config-volume
+              mountPath: /config
+      volumes:
+        - name: config-volume
+          configMap:
+            name: deployapp-storage-service
+status: {}
+```
+</details>
+
+```
+kubectl apply -f deployapp-storage-service.yaml
+```
+
+
+<details>
+  <summary>K8s service</summary>
+
+```yaml
+kind: Service
+apiVersion: v1
+metadata:
+  name: deployapp-storage-service
+spec:
+  type: NodePort
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+  selector:
+    app: deployapp-storage-service
+```
+</details>
+
+```sh
+kubectl apply -f deployapp-storage-service.yaml
+```
